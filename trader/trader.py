@@ -1,0 +1,331 @@
+#!/usr/bin/env python3
+"""ASX paper-trading bot: real prices from ASX's public feed, make-believe money.
+
+One run = one hourly check-in:
+  1. fetch live quotes for the watchlist
+  2. if the ASX is open, apply the balanced strategy (stops, rotation, entries)
+  3. value the portfolio, append history, rewrite REPORT.md
+
+State lives in trader/state/ and is committed after every run.
+"""
+import csv
+import json
+import os
+import sys
+import time
+import urllib.request
+from datetime import datetime, time as dtime
+from zoneinfo import ZoneInfo
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+STATE = os.path.join(HERE, "state")
+PORTFOLIO = os.path.join(STATE, "portfolio.json")
+STATS_CACHE = os.path.join(STATE, "stats_cache.json")
+SNAPSHOTS = os.path.join(STATE, "price_snapshots.csv")
+TRADES = os.path.join(STATE, "trades.csv")
+EQUITY = os.path.join(STATE, "equity.csv")
+REPORT = os.path.join(HERE, "REPORT.md")
+
+API = "https://asx.api.markitdigital.com/asx-research/1.0/companies/{}/{}"
+SYD = ZoneInfo("Australia/Sydney")
+
+START_CASH = 1000.00
+BROKERAGE = 3.00          # flat A$ per trade (typical low-cost ASX broker)
+MAX_POSITIONS = 5
+TARGET_WEIGHT = 0.19      # of equity per position, ~5% left as cash buffer
+MAX_PER_SECTOR = 2
+STOP_LOSS = -0.05         # sell if 5% below entry
+TRAIL_ARM = 0.04          # once up 4% from entry...
+TRAIL_STOP = -0.04        # ...sell if it falls 4% from its peak
+MIN_HOLD_RUNS = 3         # don't rotate out of something bought <3 trading runs ago
+ROTATE_MARGIN = 3.0       # candidate must beat holding's score by this much (a swap costs A$6)
+
+# Liquid ASX names across sectors, plus broad ETFs. Bad/retired codes are skipped.
+WATCHLIST = [
+    "BHP", "RIO", "FMG", "S32", "MIN", "PLS", "IGO", "LYC", "NST", "EVN", "WHC",
+    "CBA", "WBC", "NAB", "ANZ", "MQG", "QBE", "SUN", "IAG",
+    "CSL", "RMD", "COH", "SHL",
+    "WES", "WOW", "COL", "JBH", "ALL", "QAN", "BXB",
+    "TLS", "REA", "CAR", "SEK", "XRO", "WTC", "PME", "NXT", "TNE", "CPU",
+    "WDS", "STO", "ORG", "AGL",
+    "GMG", "TCL",
+    "IOZ", "NDQ", "QUAL", "GOLD",
+]
+
+
+def get_json(url):
+    req = urllib.request.Request(url, headers={"Accept": "application/json"})
+    with urllib.request.urlopen(req, timeout=15) as r:
+        return json.load(r)["data"]
+
+
+def load(path, default):
+    if os.path.exists(path):
+        with open(path) as f:
+            return json.load(f)
+    return default
+
+
+def save(path, obj):
+    with open(path, "w") as f:
+        json.dump(obj, f, indent=2, sort_keys=True)
+
+
+def append_csv(path, header, row):
+    new = not os.path.exists(path)
+    with open(path, "a", newline="") as f:
+        w = csv.writer(f)
+        if new:
+            w.writerow(header)
+        w.writerow(row)
+
+
+def market_open(now):
+    return now.weekday() < 5 and dtime(10, 0) <= now.time() < dtime(16, 0)
+
+
+def day_fraction(now):
+    """Share of the 10:00-16:00 session elapsed (for pro-rating volume)."""
+    mins = (now.hour - 10) * 60 + now.minute
+    return min(max(mins / 360, 0.05), 1.0)
+
+
+def fetch_quotes(now):
+    cache = load(STATS_CACHE, {})
+    today = now.date().isoformat()
+    quotes = {}
+    for code in WATCHLIST:
+        try:
+            h = get_json(API.format(code.lower(), "header"))
+            st = cache.get(code)
+            if not st or st.get("_date") != today:
+                k = get_json(API.format(code.lower(), "key-statistics"))
+                st = {
+                    "_date": today,
+                    "high52": k.get("priceFiftyTwoWeekHigh"),
+                    "low52": k.get("priceFiftyTwoWeekLow"),
+                    "avgvol": k.get("volumeAverage"),
+                    "close": k.get("priceClose"),
+                }
+                cache[code] = st
+                time.sleep(0.2)
+            last = h.get("priceLast")
+            if not last:
+                continue
+            quotes[code] = {
+                "name": h.get("displayName", code),
+                "sector": h.get("sector") or "Other",
+                "last": last,
+                "bid": h.get("priceBid") or last,
+                "ask": h.get("priceAsk") or last,
+                "chg_pct": h.get("priceChangePercent") or 0.0,
+                "volume": h.get("volume") or 0,
+                **st,
+            }
+        except Exception as e:  # noqa: BLE001 - skip any ticker that fails
+            print(f"  skip {code}: {e}", file=sys.stderr)
+        time.sleep(0.2)
+    save(STATS_CACHE, cache)
+    return quotes
+
+
+def past_prices(code, now, lookback_runs=6):
+    """Our own hourly history: price from ~lookback_runs trading snapshots ago."""
+    if not os.path.exists(SNAPSHOTS):
+        return None
+    rows = []
+    with open(SNAPSHOTS) as f:
+        for r in csv.DictReader(f):
+            if r["code"] == code and r["market_open"] == "1":
+                rows.append(float(r["last"]))
+    if len(rows) < 2:
+        return None
+    return rows[-min(lookback_runs, len(rows))]
+
+
+def score(code, q, now):
+    """Balanced momentum score: today's move (volume-confirmed), our own multi-hour
+    trend, and where price sits in its 52-week range."""
+    vol_ratio = 1.0
+    if q.get("avgvol"):
+        vol_ratio = q["volume"] / (q["avgvol"] * day_fraction(now))
+    vol_conf = min(max(vol_ratio, 0.5), 2.0)
+    s = 0.5 * q["chg_pct"] * vol_conf
+
+    prev = past_prices(code, now)
+    if prev:
+        s += 0.8 * (q["last"] / prev - 1) * 100
+
+    hi, lo = q.get("high52"), q.get("low52")
+    if hi and lo and hi > lo:
+        pos = (q["last"] - lo) / (hi - lo)
+        s += 3 * (pos - 0.5)
+        if pos > 0.98:          # right at the high: chase risk
+            s -= 1.0
+    return round(s, 3)
+
+
+def trade(pf, side, code, shares, price, reason, now):
+    gross = shares * price
+    if side == "BUY":
+        pf["cash"] -= gross + BROKERAGE
+        pos = pf["positions"].setdefault(code, {"shares": 0, "cost": 0.0, "px_cost": 0.0})
+        pos["cost"] += gross + BROKERAGE      # true cost basis, fees included (for P/L)
+        pos["px_cost"] += gross               # share price only (for stops)
+        pos["shares"] += shares
+        pos["entry"] = pos["px_cost"] / pos["shares"]
+        pos["peak"] = max(pos.get("peak", 0), price)
+        pos["bought_run"] = pf["trading_runs"]
+    else:
+        pos = pf["positions"].pop(code)
+        proceeds = gross - BROKERAGE
+        pf["cash"] += proceeds
+        pf["realized"] += proceeds - pos["cost"]
+    pf["cash"] = round(pf["cash"], 2)
+    append_csv(TRADES, ["time", "side", "code", "shares", "price", "value", "fee", "reason"],
+               [now.isoformat(timespec="minutes"), side, code, shares, price,
+                round(gross, 2), BROKERAGE, reason])
+    print(f"  {side} {shares} {code} @ {price:.3f}  ({reason})")
+
+
+def run_strategy(pf, quotes, now):
+    scores = {c: score(c, q, now) for c, q in quotes.items()}
+    pf["trading_runs"] += 1
+
+    # 1. risk exits: stop-loss and trailing stop
+    for code in list(pf["positions"]):
+        q = quotes.get(code)
+        if not q:
+            continue
+        pos = pf["positions"][code]
+        pos["peak"] = max(pos.get("peak", 0), q["last"])
+        ret = q["bid"] / pos["entry"] - 1
+        if ret <= STOP_LOSS:
+            trade(pf, "SELL", code, pos["shares"], q["bid"], f"stop-loss {ret:+.1%}", now)
+        elif pos["peak"] >= pos["entry"] * (1 + TRAIL_ARM) and q["bid"] <= pos["peak"] * (1 + TRAIL_STOP):
+            trade(pf, "SELL", code, pos["shares"], q["bid"], f"trailing stop, locked {ret:+.1%}", now)
+
+    ranked = sorted(scores, key=scores.get, reverse=True)
+
+    # 2. rotation: swap the weakest seasoned holding for a much stronger candidate
+    if len(pf["positions"]) >= MAX_POSITIONS:
+        held = [c for c in pf["positions"] if c in scores
+                and pf["trading_runs"] - pf["positions"][c].get("bought_run", 0) >= MIN_HOLD_RUNS]
+        cands = [c for c in ranked if c not in pf["positions"]]
+        if held and cands:
+            weakest = min(held, key=scores.get)
+            best = cands[0]
+            if scores[best] > 0 and scores[best] - scores[weakest] > ROTATE_MARGIN:
+                q = quotes[weakest]
+                trade(pf, "SELL", weakest, pf["positions"][weakest]["shares"], q["bid"],
+                      f"rotate out (score {scores[weakest]} vs {best} {scores[best]})", now)
+
+    # 3. entries: fill open slots with top-scoring names, sector-capped
+    equity = portfolio_value(pf, quotes)
+    for code in ranked:
+        if len(pf["positions"]) >= MAX_POSITIONS:
+            break
+        if code in pf["positions"] or scores[code] <= 0:
+            continue
+        sector = quotes[code]["sector"]
+        if sum(1 for c in pf["positions"] if quotes.get(c, {}).get("sector") == sector) >= MAX_PER_SECTOR:
+            continue
+        ask = quotes[code]["ask"]
+        budget = min(equity * TARGET_WEIGHT, pf["cash"] - BROKERAGE)
+        shares = int(budget // ask)
+        if shares < 1 or shares * ask < 50:  # skip dust positions
+            continue
+        trade(pf, "BUY", code, shares, ask, f"score {scores[code]}", now)
+    return scores
+
+
+def portfolio_value(pf, quotes):
+    v = pf["cash"]
+    for code, pos in pf["positions"].items():
+        price = quotes.get(code, {}).get("bid") or pos.get("last_bid") or pos["entry"]
+        v += pos["shares"] * price
+    return round(v, 2)
+
+
+def write_report(pf, quotes, scores, now, is_open):
+    equity = portfolio_value(pf, quotes)
+    pnl = equity - START_CASH
+    lines = [
+        "# ASX Paper Trader",
+        "",
+        f"_Real ASX prices, make-believe money. Last run: {now:%a %d %b %Y %H:%M} Sydney "
+        f"({'market OPEN' if is_open else 'market closed'})._",
+        "",
+        f"| Equity | P/L | Cash | Realised P/L | Trades |",
+        f"|---|---|---|---|---|",
+        f"| **A${equity:,.2f}** | {pnl:+,.2f} ({pnl / START_CASH:+.2%}) | A${pf['cash']:,.2f} "
+        f"| {pf['realized']:+,.2f} | {count_trades()} |",
+        "",
+        "## Holdings",
+        "",
+        "| Code | Shares | Entry price | Now (bid) | Value | Return (after fees) |",
+        "|---|---|---|---|---|---|",
+    ]
+    for code, pos in sorted(pf["positions"].items()):
+        bid = quotes.get(code, {}).get("bid") or pos.get("last_bid") or pos["entry"]
+        lines.append(f"| {code} | {pos['shares']} | {pos['entry']:.3f} | {bid:.3f} | "
+                     f"{pos['shares'] * bid:,.2f} | {pos['shares'] * bid / pos['cost'] - 1:+.2%} |")
+    if not pf["positions"]:
+        lines.append("| _all cash_ | | | | | |")
+    if scores:
+        top = sorted(scores, key=scores.get, reverse=True)[:8]
+        lines += ["", "## Top-scored watchlist (this run)", "",
+                  ", ".join(f"{c} {scores[c]:+.2f}" for c in top)]
+    lines += ["", "## Rules", "",
+              f"Balanced: up to {MAX_POSITIONS} positions at ~{TARGET_WEIGHT:.0%} each, max "
+              f"{MAX_PER_SECTOR} per sector, whole shares, buy at ask / sell at bid, A${BROKERAGE:.0f} "
+              f"brokerage per trade. Stop-loss {STOP_LOSS:.0%}; trailing stop {TRAIL_STOP:.0%} from peak "
+              f"once up {TRAIL_ARM:.0%}. Trades only while the ASX is open (10:00-16:00 Sydney, Mon-Fri).",
+              "", "Full logs: `state/trades.csv`, `state/equity.csv`."]
+    with open(REPORT, "w") as f:
+        f.write("\n".join(lines) + "\n")
+    return equity
+
+
+def count_trades():
+    if not os.path.exists(TRADES):
+        return 0
+    with open(TRADES) as f:
+        return max(sum(1 for _ in f) - 1, 0)
+
+
+def main():
+    os.makedirs(STATE, exist_ok=True)
+    now = datetime.now(SYD)
+    is_open = market_open(now)
+    pf = load(PORTFOLIO, {"cash": START_CASH, "positions": {}, "realized": 0.0,
+                          "trading_runs": 0, "started": now.isoformat(timespec="minutes")})
+    print(f"Run {now:%Y-%m-%d %H:%M} Sydney, market {'OPEN' if is_open else 'closed'}")
+
+    quotes = fetch_quotes(now)
+    print(f"  {len(quotes)} quotes fetched")
+    if not quotes:
+        print("  no quotes - feed unavailable, nothing changed")
+        return 1
+
+    for code, q in quotes.items():
+        append_csv(SNAPSHOTS, ["time", "code", "last", "bid", "ask", "chg_pct", "volume", "market_open"],
+                   [now.isoformat(timespec="minutes"), code, q["last"], q["bid"], q["ask"],
+                    round(q["chg_pct"], 3), q["volume"], int(is_open)])
+
+    scores = run_strategy(pf, quotes, now) if is_open else {}
+    for code, pos in pf["positions"].items():
+        if code in quotes:
+            pos["last_bid"] = quotes[code]["bid"]
+
+    equity = write_report(pf, quotes, scores, now, is_open)
+    append_csv(EQUITY, ["time", "equity", "cash", "positions", "market_open"],
+               [now.isoformat(timespec="minutes"), equity, pf["cash"],
+                " ".join(f"{c}x{p['shares']}" for c, p in pf["positions"].items()), int(is_open)])
+    save(PORTFOLIO, pf)
+    print(f"  equity A${equity:,.2f} ({equity - START_CASH:+.2f})")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

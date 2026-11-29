@@ -1,0 +1,53 @@
+{
+  "cash": 131.73,
+  "positions": {
+    "CPU": {
+      "bought_run": 1,
+      "cost": 145.59,
+      "entry": 47.53,
+      "last_bid": 47.51,
+      "peak": 47.53,
+      "px_cost": 142.59,
+      "shares": 3
+    },
+    "IAG": {
+      "bought_run": 1,
+      "cost": 187.4,
+      "entry": 9.22,
+      "last_bid": 9.200000000000001,
+      "peak": 9.22,
+      "px_cost": 184.4,
+      "shares": 20
+    },
+    "NST": {
+      "bought_run": 1,
+      "cost": 176.18,
+      "entry": 24.740000000000002,
+      "last_bid": 24.73,
+      "peak": 24.740000000000002,
+      "px_cost": 173.18,
+      "shares": 7
+    },
+    "SUN": {
+      "bought_run": 1,
+      "cost": 190.20000000000002,
+      "entry": 20.799999999999997,
+      "last_bid": 20.79,
+      "peak": 20.8,
+      "px_cost": 187.2,
+      "shares": 9
+    },
+    "WTC": {
+      "bought_run": 1,
+      "cost": 168.9,
+      "entry": 55.300000000000004,
+      "last_bid": 55.27,
+      "peak": 55.300000000000004,
+      "px_cost": 165.9,
+      "shares": 3
+    }
+  },
+  "realized": 0.0,
+  "started": "2026-11-30T10:58+11:00",
+  "trading_runs": 1
+}
