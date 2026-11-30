@@ -245,11 +245,22 @@ def run_strategy(pf, quotes, now):
     if not endgame and len(pf["positions"]) >= MAX_POSITIONS:
         held = [c for c in pf["positions"] if c in scores
                 and pf["trading_runs"] - pf["positions"][c].get("bought_run", 0) >= MIN_HOLD_RUNS]
-        cands = [c for c in ranked if c not in pf["positions"]]
-        if held and cands:
+        if held:
             weakest = min(held, key=scores.get)
-            best = cands[0]
-            if scores[best] > 0 and scores[best] - scores[weakest] > ROTATE_MARGIN:
+            # only candidates we could actually buy after selling `weakest`:
+            # affordable (>=1 share in budget) and within the sector cap
+            wq = quotes[weakest]
+            cash_after = pf["cash"] + pf["positions"][weakest]["shares"] * wq["bid"] - BROKERAGE
+            budget = min(portfolio_value(pf, quotes) * TARGET_WEIGHT, cash_after - BROKERAGE)
+            remaining = [c for c in pf["positions"] if c != weakest]
+
+            def feasible(c):
+                sec = quotes[c]["sector"]
+                return (c not in pf["positions"] and quotes[c]["ask"] <= budget
+                        and sum(1 for h in remaining if quotes.get(h, {}).get("sector") == sec) < MAX_PER_SECTOR)
+            cands = [c for c in ranked if feasible(c)]
+            best = cands[0] if cands else None
+            if best and scores[best] > 0 and scores[best] - scores[weakest] > ROTATE_MARGIN:
                 q = quotes[weakest]
                 trade(pf, "SELL", weakest, pf["positions"][weakest]["shares"], q["bid"],
                       f"rotate out (score {scores[weakest]} vs {best} {scores[best]})", now)
