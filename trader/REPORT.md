@@ -1,24 +1,24 @@
 # ASX Paper Trader
 
-_Real ASX prices, make-believe money. Last run: Mon 30 Nov 2026 14:11 Sydney (market OPEN)._
+_Real ASX prices, make-believe money. Last run: Mon 30 Nov 2026 15:11 Sydney (market OPEN)._
 
 | Equity | P/L | Cash | Realised P/L | Trades |
 |---|---|---|---|---|
-| **A$983.30** | -16.70 (-1.67%) | A$16.27 | +0.00 | 6 |
+| **A$986.26** | -13.74 (-1.37%) | A$16.27 | +0.00 | 6 |
 
 ## Holdings
 
 | Code | Shares | Entry price | Now (bid) | Value | Return (after fees) |
 |---|---|---|---|---|---|
-| CPU | 3 | 47.530 | 47.730 | 143.19 | -1.65% |
-| IAG | 20 | 9.220 | 9.170 | 183.40 | -2.13% |
-| NST | 7 | 24.740 | 24.570 | 171.99 | -2.38% |
-| SUN | 9 | 20.800 | 20.800 | 187.20 | -1.58% |
-| WTC* | 5 | 55.672 | 56.250 | 281.25 | -1.09% |
+| CPU | 3 | 47.530 | 47.610 | 142.83 | -1.90% |
+| IAG | 20 | 9.220 | 9.160 | 183.20 | -2.24% |
+| NST | 7 | 24.740 | 24.690 | 172.83 | -1.90% |
+| SUN | 9 | 20.800 | 20.770 | 186.93 | -1.72% |
+| WTC* | 5 | 55.672 | 56.840 | 284.20 | -0.06% |
 
 ## Top-scored watchlist (this run)
 
-WTC +4.77, CPU +2.22, MQG +2.06, ANZ +2.02, QBE +1.99, CBA +1.82, SUN +1.68, QUAL +1.67
+WTC +6.18, MQG +2.10, QBE +1.95, CPU +1.94, QUAL +1.86, NDQ +1.83, ANZ +1.59, XRO +1.52
 
 ## Rules
 
