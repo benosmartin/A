@@ -37,7 +37,7 @@ MAX_PER_SECTOR = 2
 STOP_LOSS = -0.05         # sell if 5% below entry
 TRAIL_ARM = 0.04          # once up 4% from entry...
 TRAIL_STOP = -0.04        # ...sell if it falls 4% from its peak
-MIN_HOLD_RUNS = 3         # don't rotate out of something bought <3 trading runs ago
+MIN_HOLD_RUNS = 7         # hold at least ~a trading day (7 runs/day) before rotating out
 # Aggressive "spare cash" slot (user request): leftover cash goes into the
 # single strongest name, held or not, protected by tighter stops.
 AGGRO_MIN_CASH = 80.0     # only deploy if at least this much cash is idle
@@ -45,7 +45,14 @@ AGGRO_MIN_SCORE = 2.0     # and the best name is clearly strong
 AGGRO_STOP = -0.03
 AGGRO_TRAIL_ARM = 0.03
 AGGRO_TRAIL_STOP = -0.03
-ROTATE_MARGIN = 3.0       # candidate must beat holding's score by this much (a swap costs A$6)
+ROTATE_MARGIN = 5.0       # candidate must beat holding's score by this much (a swap costs A$6)
+
+# Endgame (challenge ends Mon 7 Dec ~11am, holdings valued at bid, no liquidation):
+# from Fri 4 Dec noon, protect winners harder and stop paying fees on new trades.
+ENDGAME_START = datetime(2026, 12, 4, 12, 0, tzinfo=ZoneInfo("Australia/Sydney"))
+ENDGAME_TRAIL_ARM = 0.02  # winners up 2%+ ...
+ENDGAME_TRAIL_STOP = -0.02  # ...sell if they give back 2% from peak
+ENDGAME_MIN_SCORE = 6.0   # only exceptional names may be bought; no rotation
 
 # Liquid ASX names across sectors, plus broad ETFs. Bad/retired codes are skipped.
 WATCHLIST = [
@@ -185,6 +192,7 @@ def trade(pf, side, code, shares, price, reason, now):
         pos["bought_run"] = pf["trading_runs"]
     else:
         pos = pf["positions"].pop(code)
+        pf.setdefault("sold_run", {})[code] = pf["trading_runs"]
         proceeds = gross - BROKERAGE
         pf["cash"] += proceeds
         pf["realized"] += proceeds - pos["cost"]
@@ -198,6 +206,10 @@ def trade(pf, side, code, shares, price, reason, now):
 def run_strategy(pf, quotes, now):
     scores = {c: score(c, q, now) for c, q in quotes.items()}
     pf["trading_runs"] += 1
+    endgame = now >= ENDGAME_START
+    min_buy_score = ENDGAME_MIN_SCORE if endgame else 0
+    if endgame:
+        print("  endgame mode: tight trailing stops, no rotation, exceptional buys only")
 
     # 1. risk exits: stop-loss and trailing stop
     for code in list(pf["positions"]):
@@ -210,15 +222,20 @@ def run_strategy(pf, quotes, now):
         stop = pos.get("stop", STOP_LOSS)
         arm = pos.get("trail_arm", TRAIL_ARM)
         trail = pos.get("trail", TRAIL_STOP)
+        if endgame:
+            arm, trail = min(arm, ENDGAME_TRAIL_ARM), max(trail, ENDGAME_TRAIL_STOP)
         if ret <= stop:
             trade(pf, "SELL", code, pos["shares"], q["bid"], f"stop-loss {ret:+.1%}", now)
         elif pos["peak"] >= pos["entry"] * (1 + arm) and q["bid"] <= pos["peak"] * (1 + trail):
             trade(pf, "SELL", code, pos["shares"], q["bid"], f"trailing stop, locked {ret:+.1%}", now)
 
-    ranked = sorted(scores, key=scores.get, reverse=True)
+    # cooldown: never buy back a name sold within the last MIN_HOLD_RUNS runs (incl. this one)
+    sold = pf.get("sold_run", {})
+    ranked = [c for c in sorted(scores, key=scores.get, reverse=True)
+              if pf["trading_runs"] - sold.get(c, -999) >= MIN_HOLD_RUNS]
 
     # 2. rotation: swap the weakest seasoned holding for a much stronger candidate
-    if len(pf["positions"]) >= MAX_POSITIONS:
+    if not endgame and len(pf["positions"]) >= MAX_POSITIONS:
         held = [c for c in pf["positions"] if c in scores
                 and pf["trading_runs"] - pf["positions"][c].get("bought_run", 0) >= MIN_HOLD_RUNS]
         cands = [c for c in ranked if c not in pf["positions"]]
@@ -235,7 +252,7 @@ def run_strategy(pf, quotes, now):
     for code in ranked:
         if len(pf["positions"]) >= MAX_POSITIONS:
             break
-        if code in pf["positions"] or scores[code] <= 0:
+        if code in pf["positions"] or scores[code] <= min_buy_score or sold.get(code) == pf["trading_runs"]:
             continue
         sector = quotes[code]["sector"]
         if sum(1 for c in pf["positions"] if quotes.get(c, {}).get("sector") == sector) >= MAX_PER_SECTOR:
@@ -248,7 +265,9 @@ def run_strategy(pf, quotes, now):
         trade(pf, "BUY", code, shares, ask, f"score {scores[code]}", now)
 
     # 4. aggressive spare-cash slot: idle cash -> strongest name, tight stops
-    if pf["cash"] >= AGGRO_MIN_CASH and ranked and scores[ranked[0]] >= AGGRO_MIN_SCORE:
+    ranked = [c for c in ranked if sold.get(c) != pf["trading_runs"]]
+    if pf["cash"] >= AGGRO_MIN_CASH and ranked \
+            and scores[ranked[0]] >= max(AGGRO_MIN_SCORE, min_buy_score):
         code = ranked[0]
         ask = quotes[code]["ask"]
         shares = int((pf["cash"] - BROKERAGE) // ask)
@@ -302,7 +321,9 @@ def write_report(pf, quotes, scores, now, is_open):
               f"brokerage per trade. Stop-loss {STOP_LOSS:.0%}; trailing stop {TRAIL_STOP:.0%} from peak "
               f"once up {TRAIL_ARM:.0%}. Aggressive slot: idle cash over A${AGGRO_MIN_CASH:.0f} goes into the "
               f"top-scored name with a {AGGRO_STOP:.0%} stop and {AGGRO_TRAIL_STOP:.0%} trailing stop once up "
-              f"{AGGRO_TRAIL_ARM:.0%} (marked * in holdings). Trades only while the ASX is open (10:00-16:00 Sydney, Mon-Fri).",
+              f"{AGGRO_TRAIL_ARM:.0%} (marked * in holdings). Swaps need a score edge of {ROTATE_MARGIN:.0f} and {MIN_HOLD_RUNS} runs held. "
+              f"Endgame from {ENDGAME_START:%a %d %b %H:%M}: trailing stop {ENDGAME_TRAIL_STOP:.0%} once up "
+              f"{ENDGAME_TRAIL_ARM:.0%}, no swaps, buys only at score {ENDGAME_MIN_SCORE:.0f}+. Trades only while the ASX is open (10:00-16:00 Sydney, Mon-Fri).",
               "", "Full logs: `state/trades.csv`, `state/equity.csv`."]
     with open(REPORT, "w") as f:
         f.write("\n".join(lines) + "\n")
