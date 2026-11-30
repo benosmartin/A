@@ -1,12 +1,21 @@
 {
-  "cash": 16.27,
+  "cash": 47.99,
   "positions": {
+    "ALL": {
+      "bought_run": 8,
+      "cost": 135.1,
+      "entry": 66.05,
+      "last_bid": 66.01,
+      "peak": 66.05,
+      "px_cost": 132.1,
+      "shares": 2
+    },
     "CPU": {
       "bought_run": 1,
       "cost": 145.59,
       "entry": 47.53,
-      "last_bid": 48.09,
-      "peak": 48.09,
+      "last_bid": 48.56,
+      "peak": 48.56,
       "px_cost": 142.59,
       "shares": 3
     },
@@ -14,26 +23,17 @@
       "bought_run": 1,
       "cost": 187.4,
       "entry": 9.22,
-      "last_bid": 9.27,
-      "peak": 9.27,
+      "last_bid": 9.39,
+      "peak": 9.39,
       "px_cost": 184.4,
       "shares": 20
-    },
-    "NST": {
-      "bought_run": 1,
-      "cost": 176.18,
-      "entry": 24.740000000000002,
-      "last_bid": 24.55,
-      "peak": 24.75,
-      "px_cost": 173.18,
-      "shares": 7
     },
     "SUN": {
       "bought_run": 1,
       "cost": 190.20000000000002,
       "entry": 20.799999999999997,
-      "last_bid": 21.08,
-      "peak": 21.08,
+      "last_bid": 21.29,
+      "peak": 21.29,
       "px_cost": 187.2,
       "shares": 9
     },
@@ -42,7 +42,7 @@
       "bought_run": 4,
       "cost": 284.36,
       "entry": 55.672000000000004,
-      "last_bid": 58,
+      "last_bid": 57.75,
       "peak": 58,
       "px_cost": 278.36,
       "shares": 5,
@@ -51,7 +51,10 @@
       "trail_arm": 0.03
     }
   },
-  "realized": 0.0,
+  "realized": -9.359999999999985,
+  "sold_run": {
+    "NST": 8
+  },
   "started": "2026-11-30T10:58+11:00",
-  "trading_runs": 7
+  "trading_runs": 8
 }
