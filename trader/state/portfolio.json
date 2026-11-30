@@ -1,12 +1,12 @@
 {
-  "cash": 131.73,
+  "cash": 16.27,
   "positions": {
     "CPU": {
       "bought_run": 1,
       "cost": 145.59,
       "entry": 47.53,
-      "last_bid": 47.59,
-      "peak": 47.58,
+      "last_bid": 47.7,
+      "peak": 47.71,
       "px_cost": 142.59,
       "shares": 3
     },
@@ -14,7 +14,7 @@
       "bought_run": 1,
       "cost": 187.4,
       "entry": 9.22,
-      "last_bid": 9.16,
+      "last_bid": 9.18,
       "peak": 9.22,
       "px_cost": 184.4,
       "shares": 20
@@ -23,7 +23,7 @@
       "bought_run": 1,
       "cost": 176.18,
       "entry": 24.740000000000002,
-      "last_bid": 24.560000000000002,
+      "last_bid": 24.62,
       "peak": 24.75,
       "px_cost": 173.18,
       "shares": 7
@@ -32,22 +32,26 @@
       "bought_run": 1,
       "cost": 190.20000000000002,
       "entry": 20.799999999999997,
-      "last_bid": 20.830000000000002,
+      "last_bid": 20.81,
       "peak": 20.835,
       "px_cost": 187.2,
       "shares": 9
     },
     "WTC": {
-      "bought_run": 1,
-      "cost": 168.9,
-      "entry": 55.300000000000004,
-      "last_bid": 56.36,
+      "aggro": true,
+      "bought_run": 4,
+      "cost": 284.36,
+      "entry": 55.672000000000004,
+      "last_bid": 56.22,
       "peak": 56.38,
-      "px_cost": 165.9,
-      "shares": 3
+      "px_cost": 278.36,
+      "shares": 5,
+      "stop": -0.03,
+      "trail": -0.03,
+      "trail_arm": 0.03
     }
   },
   "realized": 0.0,
   "started": "2026-11-30T10:58+11:00",
-  "trading_runs": 3
+  "trading_runs": 4
 }

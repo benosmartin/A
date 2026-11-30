@@ -38,6 +38,13 @@ STOP_LOSS = -0.05         # sell if 5% below entry
 TRAIL_ARM = 0.04          # once up 4% from entry...
 TRAIL_STOP = -0.04        # ...sell if it falls 4% from its peak
 MIN_HOLD_RUNS = 3         # don't rotate out of something bought <3 trading runs ago
+# Aggressive "spare cash" slot (user request): leftover cash goes into the
+# single strongest name, held or not, protected by tighter stops.
+AGGRO_MIN_CASH = 80.0     # only deploy if at least this much cash is idle
+AGGRO_MIN_SCORE = 2.0     # and the best name is clearly strong
+AGGRO_STOP = -0.03
+AGGRO_TRAIL_ARM = 0.03
+AGGRO_TRAIL_STOP = -0.03
 ROTATE_MARGIN = 3.0       # candidate must beat holding's score by this much (a swap costs A$6)
 
 # Liquid ASX names across sectors, plus broad ETFs. Bad/retired codes are skipped.
@@ -200,9 +207,12 @@ def run_strategy(pf, quotes, now):
         pos = pf["positions"][code]
         pos["peak"] = max(pos.get("peak", 0), q["last"])
         ret = q["bid"] / pos["entry"] - 1
-        if ret <= STOP_LOSS:
+        stop = pos.get("stop", STOP_LOSS)
+        arm = pos.get("trail_arm", TRAIL_ARM)
+        trail = pos.get("trail", TRAIL_STOP)
+        if ret <= stop:
             trade(pf, "SELL", code, pos["shares"], q["bid"], f"stop-loss {ret:+.1%}", now)
-        elif pos["peak"] >= pos["entry"] * (1 + TRAIL_ARM) and q["bid"] <= pos["peak"] * (1 + TRAIL_STOP):
+        elif pos["peak"] >= pos["entry"] * (1 + arm) and q["bid"] <= pos["peak"] * (1 + trail):
             trade(pf, "SELL", code, pos["shares"], q["bid"], f"trailing stop, locked {ret:+.1%}", now)
 
     ranked = sorted(scores, key=scores.get, reverse=True)
@@ -236,6 +246,16 @@ def run_strategy(pf, quotes, now):
         if shares < 1 or shares * ask < 50:  # skip dust positions
             continue
         trade(pf, "BUY", code, shares, ask, f"score {scores[code]}", now)
+
+    # 4. aggressive spare-cash slot: idle cash -> strongest name, tight stops
+    if pf["cash"] >= AGGRO_MIN_CASH and ranked and scores[ranked[0]] >= AGGRO_MIN_SCORE:
+        code = ranked[0]
+        ask = quotes[code]["ask"]
+        shares = int((pf["cash"] - BROKERAGE) // ask)
+        if shares >= 1 and shares * ask >= AGGRO_MIN_CASH - BROKERAGE:
+            trade(pf, "BUY", code, shares, ask, f"aggressive spare cash, score {scores[code]}", now)
+            pf["positions"][code].update(stop=AGGRO_STOP, trail_arm=AGGRO_TRAIL_ARM,
+                                         trail=AGGRO_TRAIL_STOP, aggro=True)
     return scores
 
 
@@ -268,7 +288,7 @@ def write_report(pf, quotes, scores, now, is_open):
     ]
     for code, pos in sorted(pf["positions"].items()):
         bid = quotes.get(code, {}).get("bid") or pos.get("last_bid") or pos["entry"]
-        lines.append(f"| {code} | {pos['shares']} | {pos['entry']:.3f} | {bid:.3f} | "
+        lines.append(f"| {code}{'*' if pos.get('aggro') else ''} | {pos['shares']} | {pos['entry']:.3f} | {bid:.3f} | "
                      f"{pos['shares'] * bid:,.2f} | {pos['shares'] * bid / pos['cost'] - 1:+.2%} |")
     if not pf["positions"]:
         lines.append("| _all cash_ | | | | | |")
@@ -280,7 +300,9 @@ def write_report(pf, quotes, scores, now, is_open):
               f"Balanced: up to {MAX_POSITIONS} positions at ~{TARGET_WEIGHT:.0%} each, max "
               f"{MAX_PER_SECTOR} per sector, whole shares, buy at ask / sell at bid, A${BROKERAGE:.0f} "
               f"brokerage per trade. Stop-loss {STOP_LOSS:.0%}; trailing stop {TRAIL_STOP:.0%} from peak "
-              f"once up {TRAIL_ARM:.0%}. Trades only while the ASX is open (10:00-16:00 Sydney, Mon-Fri).",
+              f"once up {TRAIL_ARM:.0%}. Aggressive slot: idle cash over A${AGGRO_MIN_CASH:.0f} goes into the "
+              f"top-scored name with a {AGGRO_STOP:.0%} stop and {AGGRO_TRAIL_STOP:.0%} trailing stop once up "
+              f"{AGGRO_TRAIL_ARM:.0%} (marked * in holdings). Trades only while the ASX is open (10:00-16:00 Sydney, Mon-Fri).",
               "", "Full logs: `state/trades.csv`, `state/equity.csv`."]
     with open(REPORT, "w") as f:
         f.write("\n".join(lines) + "\n")
