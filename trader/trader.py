@@ -126,12 +126,19 @@ def fetch_quotes(now):
             last = h.get("priceLast")
             if not last:
                 continue
+            bid, ask, vol = h.get("priceBid"), h.get("priceAsk"), h.get("volume") or 0
+            # Pre-open auction / no trading yet: bid > ask (crossed) or no volume.
+            # Such quotes are not tradeable; value at last and don't trade the name.
+            stale = not bid or not ask or bid > ask or vol == 0
+            if stale:
+                bid = ask = last
             quotes[code] = {
                 "name": h.get("displayName", code),
                 "sector": h.get("sector") or "Other",
                 "last": last,
-                "bid": h.get("priceBid") or last,
-                "ask": h.get("priceAsk") or last,
+                "bid": bid,
+                "ask": ask,
+                "stale": stale,
                 "chg_pct": h.get("priceChangePercent") or 0.0,
                 "volume": h.get("volume") or 0,
                 **st,
@@ -204,7 +211,7 @@ def trade(pf, side, code, shares, price, reason, now):
 
 
 def run_strategy(pf, quotes, now):
-    scores = {c: score(c, q, now) for c, q in quotes.items()}
+    scores = {c: score(c, q, now) for c, q in quotes.items() if not q.get("stale")}
     pf["trading_runs"] += 1
     endgame = now >= ENDGAME_START
     min_buy_score = ENDGAME_MIN_SCORE if endgame else 0
@@ -214,7 +221,7 @@ def run_strategy(pf, quotes, now):
     # 1. risk exits: stop-loss and trailing stop
     for code in list(pf["positions"]):
         q = quotes.get(code)
-        if not q:
+        if not q or q.get("stale"):
             continue
         pos = pf["positions"][code]
         pos["peak"] = max(pos.get("peak", 0), q["last"])
