@@ -19,6 +19,7 @@ from shapely.geometry import LineString, MultiPolygon, Point, Polygon, box
 from shapely.ops import unary_union
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
 OUT = os.path.join(HERE, "output")
 FONT = sys.argv[1] if len(sys.argv) > 1 else os.path.join(HERE, "LuckiestGuy-Regular.ttf")
 
@@ -269,20 +270,37 @@ def scale0(g, k):
     return affinity.scale(g, k, k, origin=(0, 0))
 
 
-FIST_H0 = None
+TRACED = None
 
 
-def fist_at(art_h, lw):
-    """Fist silhouette + green layer scaled so the art is art_h mm tall, with lw-mm detail lines."""
-    global FIST_H0
-    if FIST_H0 is None:
-        b = build_fist(LINE_W)[0].bounds
-        FIST_H0 = b[3] - b[1]
-    k = art_h / FIST_H0
-    sil, green = build_fist(lw / k)
-    sil, green = scale0(sil, k), clean(scale0(green, k), 2.0)
-    dx, dy = -sil.bounds[0], -sil.bounds[1]
-    return affinity.translate(sil, dx, dy), affinity.translate(green, dx, dy)
+def fist_at(back_h, thin=0.0):
+    """Traced fist artwork scaled so the black piece is back_h mm tall.
+    thin (mm) widens the black detail lines slightly for small sizes so they stay cuttable."""
+    global TRACED
+    if TRACED is None:
+        from trace_fist import trace
+        TRACED = trace()
+    back, green = TRACED
+    k = back_h / (back.bounds[3] - back.bounds[1])
+    back, green = scale0(back, k), scale0(green, k)
+    if thin:
+        green = green.buffer(-thin, quad_segs=8)
+    green = clean(green.intersection(back), 1.0)
+    dx, dy = -back.bounds[0], -back.bounds[1]
+    return affinity.translate(back, dx, dy), affinity.translate(green, dx, dy)
+
+
+def bottom_at(shape, x):
+    """Lowest y of shape along the vertical line at x."""
+    seg = LineString([(x, -1e4), (x, 1e4)]).intersection(shape)
+    return seg.bounds[3]
+
+
+def foot_span(back, rise=12):
+    """x-range of the bottom edge of the forearm (the part within `rise` mm of the lowest point)."""
+    y = back.bounds[3] - rise
+    seg = LineString([(-1e4, y), (1e4, y)]).intersection(back)
+    return seg.bounds[0], seg.bounds[2]
 
 
 def text_at(font, width):
@@ -295,17 +313,19 @@ def text_at(font, width):
 
 def separate_pair(font, opt):
     """Fist topper + wording topper as two pieces."""
-    off, lw, sw, slen = opt["border"], opt["line"], opt["stake_w"], opt["stake_len"]
-    art_h = opt["fist_total_in"] * 25.4 - 2 * off - slen
-    sil, fist_green = fist_at(art_h, lw)
-    fist_back = solid_backing(sil, off=off)
-    w = sil.bounds[2]
-    bmaxy = fist_back.bounds[3]
-    fist_back = unary_union([fist_back,
-                             stake(w * 0.33, bmaxy - 10, slen + 10, sw),
-                             stake(w * 0.67, bmaxy - 10, slen + 10, sw)])
+    off, sw, slen = opt["border"], opt["stake_w"], opt["stake_len"]
+    back_h = opt["fist_total_in"] * 25.4 - slen
+    fist_back, fist_green = fist_at(back_h, opt["thin"])
+    x0, x1 = foot_span(fist_back)
+    tip = fist_back.bounds[3] + slen
+    stakes = []
+    for f in (0.3, 0.7):
+        x = x0 + (x1 - x0) * f
+        top = bottom_at(fist_back, x) - 10
+        stakes.append(stake(x, top, tip - top, sw))
+    fist_back = unary_union([fist_back] + stakes)
 
-    letters, l2, four = text_at(font, w * 1.15)
+    letters, l2, four = text_at(font, back_h * 0.93)
     text_back = solid_backing(letters, off=off)
     tip = text_back.bounds[3] + slen
     s1x = l2.bounds[0] + (l2.bounds[2] - l2.bounds[0]) * 0.2
@@ -314,35 +334,41 @@ def separate_pair(font, opt):
     s2_top = text_back.bounds[3] - 12
     text_back = unary_union([text_back, stake(s1x, s1_top, tip - s1_top, sw),
                              stake(s2x, s2_top, tip - s2_top, sw)])
-    return [(fist_back, clean(fist_green, 2.0)), (text_back, clean(letters, 2.0))]
+    return [(fist_back, fist_green), (text_back, clean(letters, 2.0))]
 
 
 def combined_piece(font, opt):
     """Fist and wording on one shared backing."""
-    off, lw, sw, slen = opt["border"], opt["line"], opt["stake_w"], opt["stake_len"]
-    sil, fist_green = fist_at(opt["fist_art_mm"], lw)
+    off, sw, slen = opt["border"], opt["stake_w"], opt["stake_len"]
+    fist_back, fist_green = fist_at(opt["fist_mm"], opt["thin"])
     letters, l2, four = text_at(font, opt["text_w_mm"])
-    # drop the wording a little below the knuckles, then slide it in until it nearly touches the fist
-    letters, l2, four = (affinity.translate(g, sil.bounds[2] + 40, opt["text_drop_mm"])
+    # drop the wording a little below the knuckles, then slide it in until its border overlaps the fist
+    letters, l2, four = (affinity.translate(g, fist_back.bounds[2] + 40, opt["text_drop_mm"])
                          for g in (letters, l2, four))
-    lo, hi = 0.0, 60.0
+    lo, hi = 0.0, 80.0
     for _ in range(40):
         mid = (lo + hi) / 2
-        if affinity.translate(letters, -mid, 0).distance(sil) > opt["gap_mm"]:
+        if affinity.translate(letters, -mid, 0).distance(fist_back) > opt["gap_mm"]:
             lo = mid
         else:
             hi = mid
     letters, l2, four = (affinity.translate(g, -lo, 0) for g in (letters, l2, four))
 
-    back = solid_backing(sil, letters, off=off, close=6.0)
-    fist_bottom = sil.bounds[3] + off
-    tip = max(back.bounds[3], fist_bottom) + slen
-    fx = sil.bounds[2] * 0.45
+    text_back = solid_backing(letters, off=off)
+    joined = unary_union([fist_back, text_back])
+    closed = joined.buffer(6, quad_segs=16).buffer(-6, quad_segs=16)
+    # only fill in around the wording so the traced fist outline stays exactly as drawn
+    back = unary_union([joined, closed.intersection(text_back.buffer(8))])
+    back = unary_union([Polygon(p.exterior) for p in polys(back)])
+
+    x0, x1 = foot_span(fist_back)
+    tip = max(back.bounds[3], fist_back.bounds[3]) + slen
+    fx = (x0 + x1) / 2
+    ftop = bottom_at(fist_back, fx) - 10
     s2x = (four.bounds[0] + four.bounds[2]) / 2
     s2_top = four.bounds[3] - 6
-    back = unary_union([back, stake(fx, fist_bottom - 10, tip - fist_bottom + 10, sw),
-                        stake(s2x, s2_top, tip - s2_top, sw)])
-    green = clean(unary_union([fist_green, letters]), 2.0)
+    back = unary_union([back, stake(fx, ftop, tip - ftop, sw), stake(s2x, s2_top, tip - s2_top, sw)])
+    green = clean(unary_union([fist_green, letters]), 1.0)
     return [(back, green)]
 
 
@@ -466,12 +492,12 @@ def write_overview(path, groups, gap=30):
 
 
 SEPARATE = {
-    "small_4in": dict(fist_total_in=4, stake_len=36, border=3.0, line=1.3, stake_w=5),
-    "standard_6in": dict(fist_total_in=6, stake_len=55, border=4.0, line=1.6, stake_w=6),
-    "large_8in": dict(fist_total_in=8, stake_len=62, border=4.5, line=1.8, stake_w=6),
+    "small_4in": dict(fist_total_in=4, stake_len=36, border=3.0, thin=0.15, stake_w=5),
+    "standard_6in": dict(fist_total_in=6, stake_len=55, border=4.0, thin=0.05, stake_w=6),
+    "large_8in": dict(fist_total_in=8, stake_len=62, border=4.5, thin=0.0, stake_w=6),
 }
-COMBINED = dict(fist_art_mm=118, text_w_mm=106, text_drop_mm=12, gap_mm=2.5,
-                stake_len=62, border=4.5, line=1.8, stake_w=6)
+COMBINED = dict(fist_mm=140, text_w_mm=106, text_drop_mm=16, gap_mm=1.8,
+                stake_len=62, border=4.5, thin=0.0, stake_w=6)
 
 
 def size_str(g):

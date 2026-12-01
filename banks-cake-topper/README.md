@@ -3,12 +3,16 @@
 ![all options](output/overview.png)
 
 ## Options (`output/<option>/`)
-| Option | Pieces | Fist piece (with stakes) | Wording piece (with stakes) | Detail lines | Border |
-|---|---|---|---|---|---|
-| `small_4in` | fist + wording | 2.1 × 4.0 in (54 × 102 mm) | 2.4 × 3.8 in (61 × 97 mm) | 1.3 mm | 3.0 mm |
-| `standard_6in` | fist + wording | 3.1 × 6.0 in (79 × 152 mm) | 3.6 × 5.7 in (90 × 145 mm) | 1.6 mm | 4.0 mm |
-| `large_8in` | fist + wording | 4.5 × 8.0 in (115 × 203 mm) | 5.1 × 7.6 in (131 × 193 mm) | 1.8 mm | 4.5 mm |
-| `combined` | one piece | 8.3 × 7.4 in (211 × 189 mm), fist and wording on one backing | | 1.8 mm | 4.5 mm |
+| Option | Pieces | Fist piece (with stakes) | Wording piece (with stakes) |
+|---|---|---|---|
+| `small_4in` | fist + wording | 2.0 × 4.0 in (51 × 102 mm) | 2.6 × 4.1 in (67 × 103 mm) |
+| `standard_6in` | fist + wording | 3.0 × 6.0 in (76 × 152 mm) | 3.9 × 6.0 in (99 × 154 mm) |
+| `large_8in` | fist + wording | 4.3 × 8.0 in (110 × 203 mm) | 5.5 × 8.0 in (140 × 202 mm) |
+| `combined` | one piece | 8.7 × 8.0 in (220 × 202 mm), fist and wording on one backing | |
+
+The fist is traced from the original artwork in `source/fist_artwork.png` (`trace_fist.py`):
+the black backing follows the artwork's outline and border, and the green layer follows its
+green areas, so the drawn lines become gaps that show the black through.
 
 Each folder has:
 - `banks_<option>_BLACK_backing.eps`: cut from 3 mm black acrylic (includes stakes)
@@ -16,16 +20,14 @@ Each folder has:
 - SVG copies of both (real-world mm size) and `preview.png` (assembled look)
 
 All paths are red (RGB 255,0,0) hairline vector cuts at 1:1 scale. No engraving.
-Detail-line widths and borders are set in mm per size, so the small version stays cuttable.
+On the small and standard sizes the fist's lines are widened slightly (0.15 / 0.05 mm per side) so they stay cuttable.
 
 ## Assembly
-The fist is drawn with tapered brush-stroke lines that are cut out of the green layer, so
-the black backing shows through. The green fist is essentially one piece (the small size
-may drop one tiny sliver); each letter and the 4 are separate. Glue the green onto its
-black backing using `preview.png` as a guide (acrylic cement, or clear epoxy / super
-glue), keeping the black border even.
+The green fist is two pieces: the main hand and one small enclosed piece. Each letter and
+the 4 are separate. Glue the green onto its black backing using `preview.png` as a guide
+(acrylic cement, or clear epoxy / super glue).
 
 ## Rebuilding
-`python3 build_topper.py` (needs `shapely` and `fonttools`) regenerates everything.
+`python3 build_topper.py` (needs `shapely`, `fonttools`, `opencv-python-headless`, `pillow`) regenerates everything.
 Sizes are in `SEPARATE` / `COMBINED`; the wording is in `text_letters()`.
 The font is Luckiest Guy (Apache 2.0 licence).
