@@ -89,64 +89,88 @@ def stake(cx, top, length, w=STAKE_W):
 
 
 # --------------------------------------------------------------------------- the fist
+def curve(*p, n=32):
+    """Quadratic (3 pts) or cubic (4 pts) Bezier sampled to a polyline."""
+    out = []
+    for i in range(n + 1):
+        t = i / n
+        mt = 1 - t
+        if len(p) == 3:
+            w = (mt * mt, 2 * mt * t, t * t)
+        else:
+            w = (mt ** 3, 3 * mt * mt * t, 3 * mt * t * t, t ** 3)
+        out.append((sum(c * q[0] for c, q in zip(w, p)), sum(c * q[1] for c, q in zip(w, p))))
+    return out
+
+
+def brush(pts, w, tip=0.35, start=1.0, end=1.0):
+    """Brush stroke: fat in the middle, tapering to points. start/end < 1 thins that end less."""
+    n = len(pts)
+    pieces = []
+    prev = None
+    for i, p in enumerate(pts):
+        t = i / (n - 1)
+        prof = math.sin(math.pi * t) ** 0.55
+        if t < 0.5 and start < 1:
+            prof = max(prof, 1 - start)
+        if t >= 0.5 and end < 1:
+            prof = max(prof, 1 - end)
+        c = Point(p).buffer(max(tip, w * prof) / 2, quad_segs=8)
+        if prev is not None:
+            pieces.append(prev.union(c).convex_hull)
+        prev = c
+    return unary_union(pieces)
+
+
 def build_fist(lw):
-    # Layers listed bottom -> top. Each later shape hides the outlines beneath it.
-    layers = []
-    # hand body + wrist + flared forearm as one shape (no hard ledge at the wrist)
-    arm = Polygon([(4, 44), (112, 40), (121, 66), (117, 96), (104, 116), (100, 132), (110, 168),
-                   (4, 168), (14, 132), (16, 118), (4, 98)])
-    layers.append(arm.buffer(-5).buffer(5, quad_segs=16))
+    """Clenched fist, front view, drawn with tapered brush lines (original artwork)."""
+    W = lw * 2.1  # brush width at its fattest
+    sil = unary_union([
+        Point(20, 44).buffer(18), Point(48, 34).buffer(19.5), Point(78, 35).buffer(19.5),
+        Point(104, 48).buffer(17),
+        Polygon([(3, 48), (120, 52), (124, 84), (118, 108), (104, 124), (100, 136),
+                 (16, 136), (16, 124), (2, 104)]),
+        ellipse(16, 104, 17, 21, -10),
+        Polygon([(18, 126), (102, 126), (112, 164)] + curve((112, 164), (60, 178), (8, 164))[1:-1]
+                + [(8, 164)]),
+    ]).buffer(4, quad_segs=16).buffer(-6, quad_segs=16).buffer(2, quad_segs=16)
 
-    # knuckle row (proximal phalanges), pinky first so index sits on top
-    knuckles = [rbox(88, 30, 120, 66, 13), rbox(61, 20, 93, 62, 14),
-                rbox(32, 15, 65, 62, 14), rbox(4, 22, 37, 66, 14)]
-    layers += knuckles
-
-    # curled middle phalanges under the knuckles
-    curls = [rbox(89, 56, 118, 92, 12), rbox(62, 52, 92, 96, 13),
-             rbox(33, 52, 64, 96, 13), rbox(5, 56, 36, 94, 12)]
-    layers += curls
-
-    thumb = unary_union([ellipse(17, 104, 19, 21, -10), capsule((16, 104), (64, 88), 16),
-                         ellipse(66, 86, 18, 15, -18)]).buffer(-2).buffer(2, quad_segs=16)
-    layers.append(thumb)
-
-    silhouette = unary_union(layers).buffer(0.01)
-
-    # visible outline of each layer = its boundary minus everything drawn above it
-    lines = []
-    for i, shp in enumerate(layers):
-        above = unary_union(layers[i + 1:]) if i + 1 < len(layers) else None
-        edge = shp.exterior
-        if above is not None:
-            edge = edge.difference(above.buffer(0.3))
-        if not edge.is_empty:
-            lines.append(edge.buffer(lw / 2, cap_style="round"))
-
-    # extra drawn details
-    # thumbnail
-    lines.append(ellipse(70, 84, 8.5, 6.5, -18).exterior.buffer(lw / 2 - 0.15))
-    # thumb knuckle crease
-    lines.append(taper(bezier((36, 88), (41, 98), (38, 110)), 0.6, lw))
-    # knuckle bumps
-    for cx, cy in [(20, 34), (48, 27), (77, 32), (104, 42)]:
-        lines.append(taper(arc(cx, cy, 7.5, 200, 290), 0.6, lw))
-    # joint lines on the curled fingers
-    for x0, x1, y in [(96, 110, 78)]:
-        lines.append(taper(bezier((x0, y), ((x0 + x1) / 2, y + 3), (x1, y)), 0.6, lw))
+    s = []
+    # gaps between the fingers: notch at the knuckle valley, then a shorter line between the curls
+    for x0, y0, x1 in [(34, 30, 35), (63, 22, 64), (93, 30, 93)]:
+        s.append(brush(curve((x0, y0 - 12), (x0 + 2, y0 + 10), (x1, y0 + 28)), W, start=0.8))
+        s.append(brush(curve((x1 + 1, 62), (x1 + 2, 70), (x1, 78)), W * 0.8))
+    # middle-knuckle creases, one arch per finger
+    s += [brush(curve((7, 66), (20, 56), (32, 63)), W),
+          brush(curve((38, 60), (50, 50), (61, 58)), W),
+          brush(curve((67, 60), (79, 50), (91, 58)), W),
+          brush(curve((96, 64), (107, 55), (119, 66)), W)]
+    # knuckle top highlights
+    for cx, cy, r in [(21, 45, 9), (49, 35, 10), (78, 36, 10), (104, 49, 8.5)]:
+        s.append(brush(arc(cx, cy, r, 205, 290), W * 0.75))
+    # fingertips tucked under the ring and pinky fingers
+    s += [brush(curve((72, 92), (82, 98), (92, 92)), W * 0.85),
+          brush(curve((96, 88), (106, 94), (116, 86)), W * 0.85)]
+    # thumb: top edge, rounded tip, underside
+    s += [brush(curve((2, 92), (20, 82), (44, 78), (66, 72)), W * 1.25, start=0.4),
+          brush(curve((64, 72), (90, 68), (92, 96), (70, 104)), W * 1.25),
+          brush(curve((72, 104), (48, 106), (28, 114), (12, 128)), W * 1.25, end=0.5)]
+    # thumbnail and thumb knuckle
+    s += [brush(curve((64, 79), (80, 76), (80, 93)), W * 0.8),
+          brush(curve((36, 86), (43, 96), (40, 108)), W * 0.85)]
+    # pinky-side contour
+    s.append(brush(curve((119, 92), (115, 110), (100, 122)), W))
     # wrist creases
-    lines.append(taper(bezier((30, 128), (60, 136), (92, 126)), 0.6, lw + 0.2))
-    lines.append(taper(bezier((44, 135), (60, 139), (76, 134)), 0.4, lw - 0.2))
-    # forearm tendons / muscle lines
-    lines.append(taper(bezier((26, 140), (20, 154), (22, 166)), 0.5, lw + 0.4))
-    lines.append(taper(bezier((94, 140), (100, 154), (98, 166)), 0.5, lw + 0.4))
-    lines.append(taper(bezier((58, 146), (55, 156), (60, 167)), 0.5, lw))
-    # contour on the pinky edge of the hand
-    lines.append(taper(bezier((116, 90), (113, 106), (102, 116)), 0.6, lw))
+    s += [brush(curve((22, 130), (40, 137), (58, 133)), W),
+          brush(curve((62, 134), (82, 137), (100, 129)), W)]
+    # forearm tendons
+    s += [brush(curve((28, 142), (22, 154), (24, 166)), W * 1.1),
+          brush(curve((56, 144), (53, 158), (56, 171)), W),
+          brush(curve((86, 142), (92, 154), (90, 166)), W * 1.1)]
 
-    detail = unary_union(lines)
-    green = clean(silhouette.difference(detail))
-    return silhouette, green
+    detail = unary_union(s).intersection(sil.buffer(-0.01))
+    green = clean(sil.difference(detail))
+    return sil, green
 
 
 # --------------------------------------------------------------------------- lettering
