@@ -45,6 +45,8 @@ AGGRO_MIN_SCORE = 2.0     # and the best name is clearly strong
 AGGRO_STOP = -0.03
 AGGRO_TRAIL_ARM = 0.03
 AGGRO_TRAIL_STOP = -0.03
+MOVE_CAP = 6.0            # cap (%) on today's move and on own trend inside the score
+GAP_MAX = 10.0            # never buy a name up more than this % today (news/takeover spikes)
 ROTATE_MARGIN = 5.0       # candidate must beat holding's score by this much (a swap costs A$6)
 
 # Endgame (challenge ends Mon 7 Dec ~11am, holdings valued at bid, no liquidation):
@@ -171,11 +173,12 @@ def score(code, q, now):
     if q.get("avgvol"):
         vol_ratio = q["volume"] / (q["avgvol"] * day_fraction(now))
     vol_conf = min(max(vol_ratio, 0.5), 2.0)
-    s = 0.5 * q["chg_pct"] * vol_conf
+    clip = lambda x: max(-MOVE_CAP, min(MOVE_CAP, x))
+    s = 0.5 * clip(q["chg_pct"]) * vol_conf
 
     prev = past_prices(code, now)
     if prev:
-        s += 0.8 * (q["last"] / prev - 1) * 100
+        s += 0.8 * clip((q["last"] / prev - 1) * 100)
 
     hi, lo = q.get("high52"), q.get("low52")
     if hi and lo and hi > lo:
@@ -212,6 +215,8 @@ def trade(pf, side, code, shares, price, reason, now):
 
 def run_strategy(pf, quotes, now):
     scores = {c: score(c, q, now) for c, q in quotes.items() if not q.get("stale")}
+    # names that spiked >GAP_MAX% today are not buyable (still scored for holdings)
+    no_buy = {c for c, q in quotes.items() if q.get("chg_pct", 0) > GAP_MAX}
     pf["trading_runs"] += 1
     endgame = now >= ENDGAME_START
     min_buy_score = ENDGAME_MIN_SCORE if endgame else 0
@@ -256,7 +261,7 @@ def run_strategy(pf, quotes, now):
 
             def feasible(c):
                 sec = quotes[c]["sector"]
-                return (c not in pf["positions"] and quotes[c]["ask"] <= budget
+                return (c not in pf["positions"] and c not in no_buy and quotes[c]["ask"] <= budget
                         and sum(1 for h in remaining if quotes.get(h, {}).get("sector") == sec) < MAX_PER_SECTOR)
             cands = [c for c in ranked if feasible(c)]
             best = cands[0] if cands else None
@@ -270,7 +275,7 @@ def run_strategy(pf, quotes, now):
     for code in ranked:
         if len(pf["positions"]) >= MAX_POSITIONS:
             break
-        if code in pf["positions"] or scores[code] <= min_buy_score or sold.get(code) == pf["trading_runs"]:
+        if code in pf["positions"] or code in no_buy or scores[code] <= min_buy_score or sold.get(code) == pf["trading_runs"]:
             continue
         sector = quotes[code]["sector"]
         if sum(1 for c in pf["positions"] if quotes.get(c, {}).get("sector") == sector) >= MAX_PER_SECTOR:
@@ -283,7 +288,7 @@ def run_strategy(pf, quotes, now):
         trade(pf, "BUY", code, shares, ask, f"score {scores[code]}", now)
 
     # 4. aggressive spare-cash slot: idle cash -> strongest name, tight stops
-    ranked = [c for c in ranked if sold.get(c) != pf["trading_runs"]]
+    ranked = [c for c in ranked if sold.get(c) != pf["trading_runs"] and c not in no_buy]
     if pf["cash"] >= AGGRO_MIN_CASH and ranked \
             and scores[ranked[0]] >= max(AGGRO_MIN_SCORE, min_buy_score):
         code = ranked[0]

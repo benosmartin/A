@@ -20,13 +20,18 @@
       "shares": 3
     },
     "STO": {
+      "aggro": true,
       "bought_run": 15,
       "cost": 188.22000000000003,
       "entry": 10.290000000000001,
       "last_bid": 10.28,
+      "note": "news spike (MidOcean stake at A$10.50); tight stops",
       "peak": 10.290000000000001,
       "px_cost": 185.22000000000003,
-      "shares": 18
+      "shares": 18,
+      "stop": -0.03,
+      "trail": -0.03,
+      "trail_arm": 0.03
     },
     "SUN": {
       "bought_run": 1,
