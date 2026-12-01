@@ -89,7 +89,7 @@ def stake(cx, top, length, w=STAKE_W):
 
 
 # --------------------------------------------------------------------------- the fist
-def build_fist():
+def build_fist(lw):
     # Layers listed bottom -> top. Each later shape hides the outlines beneath it.
     layers = []
     # hand body + wrist + flared forearm as one shape (no hard ledge at the wrist)
@@ -121,47 +121,32 @@ def build_fist():
         if above is not None:
             edge = edge.difference(above.buffer(0.3))
         if not edge.is_empty:
-            lines.append(edge.buffer(LINE_W / 2, cap_style="round"))
+            lines.append(edge.buffer(lw / 2, cap_style="round"))
 
     # extra drawn details
     # thumbnail
-    lines.append(ellipse(70, 84, 8.5, 6.5, -18).exterior.buffer(LINE_W / 2 - 0.15))
+    lines.append(ellipse(70, 84, 8.5, 6.5, -18).exterior.buffer(lw / 2 - 0.15))
     # thumb knuckle crease
-    lines.append(taper(bezier((36, 88), (41, 98), (38, 110)), 0.6, LINE_W))
+    lines.append(taper(bezier((36, 88), (41, 98), (38, 110)), 0.6, lw))
     # knuckle bumps
     for cx, cy in [(20, 34), (48, 27), (77, 32), (104, 42)]:
-        lines.append(taper(arc(cx, cy, 7.5, 200, 290), 0.6, LINE_W))
+        lines.append(taper(arc(cx, cy, 7.5, 200, 290), 0.6, lw))
     # joint lines on the curled fingers
     for x0, x1, y in [(96, 110, 78)]:
-        lines.append(taper(bezier((x0, y), ((x0 + x1) / 2, y + 3), (x1, y)), 0.6, LINE_W))
+        lines.append(taper(bezier((x0, y), ((x0 + x1) / 2, y + 3), (x1, y)), 0.6, lw))
     # wrist creases
-    lines.append(taper(bezier((30, 128), (60, 136), (92, 126)), 0.6, LINE_W + 0.2))
-    lines.append(taper(bezier((44, 135), (60, 139), (76, 134)), 0.4, LINE_W - 0.2))
+    lines.append(taper(bezier((30, 128), (60, 136), (92, 126)), 0.6, lw + 0.2))
+    lines.append(taper(bezier((44, 135), (60, 139), (76, 134)), 0.4, lw - 0.2))
     # forearm tendons / muscle lines
-    lines.append(taper(bezier((26, 140), (20, 154), (22, 166)), 0.5, LINE_W + 0.4))
-    lines.append(taper(bezier((94, 140), (100, 154), (98, 166)), 0.5, LINE_W + 0.4))
-    lines.append(taper(bezier((58, 146), (55, 156), (60, 167)), 0.5, LINE_W))
+    lines.append(taper(bezier((26, 140), (20, 154), (22, 166)), 0.5, lw + 0.4))
+    lines.append(taper(bezier((94, 140), (100, 154), (98, 166)), 0.5, lw + 0.4))
+    lines.append(taper(bezier((58, 146), (55, 156), (60, 167)), 0.5, lw))
     # contour on the pinky edge of the hand
-    lines.append(taper(bezier((116, 90), (113, 106), (102, 116)), 0.6, LINE_W))
+    lines.append(taper(bezier((116, 90), (113, 106), (102, 116)), 0.6, lw))
 
     detail = unary_union(lines)
     green = clean(silhouette.difference(detail))
     return silhouette, green
-
-
-def finish_fist():
-    silhouette, green = build_fist()
-    minx, miny, maxx, maxy = silhouette.bounds
-    back = silhouette.buffer(BACK_OFFSET, quad_segs=24)
-    bminy, bmaxy = back.bounds[1], back.bounds[3]
-    cx = (minx + maxx) / 2
-    stakes = [stake(cx - 20, bmaxy - 10, STAKE_LEN + 10), stake(cx + 20, bmaxy - 10, STAKE_LEN + 10)]
-    back = unary_union([back] + stakes)
-    # scale whole piece so the full height (with stakes) is 8 in
-    s = TARGET_FIST_H / (back.bounds[3] - back.bounds[1])
-    back = affinity.scale(back, s, s, origin=(0, 0))
-    green = affinity.scale(green, s, s, origin=(0, 0))
-    return back, green
 
 
 # --------------------------------------------------------------------------- lettering
@@ -234,11 +219,11 @@ def word(font, text, cap_mm, x, baseline, track=-0.8, bounce=1.2, wobble=3.0, se
     return unary_union(out), pen_x
 
 
-def build_text(font):
+def text_letters(font):
+    """BANKS / TURNS / big 4, at a base 30-unit cap height. Returns (letters, turns, four)."""
     cap = 30.0
-    l1, w1 = word(font, "BANKS", cap, 0, 0, seed=0)
-    l2, w2 = word(font, "TURNS", cap, 0, cap + 4.0, seed=1)
-    # centre line 1 over line 2
+    l1, _ = word(font, "BANKS", cap, 0, 0, seed=0)
+    l2, _ = word(font, "TURNS", cap, 0, cap + 4.0, seed=1)
     dx = (l2.bounds[0] + l2.bounds[2]) / 2 - (l1.bounds[0] + l1.bounds[2]) / 2
     l1 = affinity.translate(l1, dx, 0)
     four, _ = font.glyph("4", cap * 1.75)
@@ -246,24 +231,95 @@ def build_text(font):
     fx = l2.bounds[2] - (four.bounds[2] - four.bounds[0]) - 4
     fy = l2.bounds[3] + 3.5 - four.bounds[1]
     four = affinity.translate(four, fx, fy)
-    letters = unary_union([l1, l2, four])
+    return unary_union([l1, l2, four]), l2, four
 
-    back = letters.buffer(BACK_OFFSET, quad_segs=24)
-    # fill pinholes / gaps inside the backing so it is one solid piece
-    back = back.buffer(3, quad_segs=16).buffer(-3, quad_segs=16)
-    back = Polygon(polys(back)[0].exterior) if len(polys(back)) == 1 else back
-    back = unary_union([Polygon(p.exterior) for p in polys(back)])
-    # stakes under the left of TURNS and under the 4
-    by = back.bounds[3]
-    l2minx = l2.bounds[0]
-    s1x = l2minx + 22
-    s2x = (four.bounds[0] + four.bounds[2]) / 2
+
+def solid_backing(*shapes, off, close=3.0):
+    """Offset border around the green, gaps closed and holes filled so it is one solid piece."""
+    back = unary_union([g.buffer(off, quad_segs=24) for g in shapes])
+    back = back.buffer(close, quad_segs=16).buffer(-close, quad_segs=16)
+    return unary_union([Polygon(p.exterior) for p in polys(back)])
+
+
+def scale0(g, k):
+    return affinity.scale(g, k, k, origin=(0, 0))
+
+
+FIST_H0 = None
+
+
+def fist_at(art_h, lw):
+    """Fist silhouette + green layer scaled so the art is art_h mm tall, with lw-mm detail lines."""
+    global FIST_H0
+    if FIST_H0 is None:
+        b = build_fist(LINE_W)[0].bounds
+        FIST_H0 = b[3] - b[1]
+    k = art_h / FIST_H0
+    sil, green = build_fist(lw / k)
+    sil, green = scale0(sil, k), clean(scale0(green, k), 2.0)
+    dx, dy = -sil.bounds[0], -sil.bounds[1]
+    return affinity.translate(sil, dx, dy), affinity.translate(green, dx, dy)
+
+
+def text_at(font, width):
+    letters, l2, four = text_letters(font)
+    k = width / (letters.bounds[2] - letters.bounds[0])
+    letters, l2, four = (scale0(g, k) for g in (letters, l2, four))
+    dx, dy = -letters.bounds[0], -letters.bounds[1]
+    return [affinity.translate(g, dx, dy) for g in (letters, l2, four)]
+
+
+def separate_pair(font, opt):
+    """Fist topper + wording topper as two pieces."""
+    off, lw, sw, slen = opt["border"], opt["line"], opt["stake_w"], opt["stake_len"]
+    art_h = opt["fist_total_in"] * 25.4 - 2 * off - slen
+    sil, fist_green = fist_at(art_h, lw)
+    fist_back = solid_backing(sil, off=off)
+    w = sil.bounds[2]
+    bmaxy = fist_back.bounds[3]
+    fist_back = unary_union([fist_back,
+                             stake(w * 0.33, bmaxy - 10, slen + 10, sw),
+                             stake(w * 0.67, bmaxy - 10, slen + 10, sw)])
+
+    letters, l2, four = text_at(font, w * 1.15)
+    text_back = solid_backing(letters, off=off)
+    tip = text_back.bounds[3] + slen
+    s1x = l2.bounds[0] + (l2.bounds[2] - l2.bounds[0]) * 0.2
     s1_top = l2.bounds[3] - 6
-    stakes = [stake(s1x, s1_top, (by - s1_top) + STAKE_LEN - 8),
-              stake(s2x, by - 12, STAKE_LEN + 4)]
-    back = unary_union([back] + stakes)
-    green = clean(letters)
-    return back, green
+    s2x = (four.bounds[0] + four.bounds[2]) / 2
+    s2_top = text_back.bounds[3] - 12
+    text_back = unary_union([text_back, stake(s1x, s1_top, tip - s1_top, sw),
+                             stake(s2x, s2_top, tip - s2_top, sw)])
+    return [(fist_back, clean(fist_green, 2.0)), (text_back, clean(letters, 2.0))]
+
+
+def combined_piece(font, opt):
+    """Fist and wording on one shared backing."""
+    off, lw, sw, slen = opt["border"], opt["line"], opt["stake_w"], opt["stake_len"]
+    sil, fist_green = fist_at(opt["fist_art_mm"], lw)
+    letters, l2, four = text_at(font, opt["text_w_mm"])
+    # drop the wording a little below the knuckles, then slide it in until it nearly touches the fist
+    letters, l2, four = (affinity.translate(g, sil.bounds[2] + 40, opt["text_drop_mm"])
+                         for g in (letters, l2, four))
+    lo, hi = 0.0, 60.0
+    for _ in range(40):
+        mid = (lo + hi) / 2
+        if affinity.translate(letters, -mid, 0).distance(sil) > opt["gap_mm"]:
+            lo = mid
+        else:
+            hi = mid
+    letters, l2, four = (affinity.translate(g, -lo, 0) for g in (letters, l2, four))
+
+    back = solid_backing(sil, letters, off=off, close=6.0)
+    fist_bottom = sil.bounds[3] + off
+    tip = max(back.bounds[3], fist_bottom) + slen
+    fx = sil.bounds[2] * 0.45
+    s2x = (four.bounds[0] + four.bounds[2]) / 2
+    s2_top = four.bounds[3] - 6
+    back = unary_union([back, stake(fx, fist_bottom - 10, tip - fist_bottom + 10, sw),
+                        stake(s2x, s2_top, tip - s2_top, sw)])
+    green = clean(unary_union([fist_green, letters]), 2.0)
+    return [(back, green)]
 
 
 # --------------------------------------------------------------------------- output
@@ -336,50 +392,98 @@ def write_svg_cut(path, parts):
                 f'viewBox="0 0 {W:.3f} {H:.3f}">{body}</svg>')
 
 
-def write_preview_svg(path, fist_back, fist_green, text_back, text_green, gap):
-    tdx = fist_back.bounds[2] + gap - text_back.bounds[0]
-    tdy = fist_back.bounds[1] + 10 - text_back.bounds[1]
-    parts = [(fist_back, 0, 0, "#141414"), (fist_green, 0, 0, "#2fa84f"),
-             (text_back, tdx, tdy, "#141414"), (text_green, tdx, tdy, "#2fa84f")]
-    allg = unary_union([affinity.translate(g, dx, dy) for g, dx, dy, _ in parts])
-    minx, miny, maxx, maxy = allg.bounds
+def layout(pieces, gap=15):
+    """Place pieces left to right, tops aligned. Returns [(back, green), ...] translated."""
+    out, x = [], 0.0
+    for back, green in pieces:
+        dx, dy = x - back.bounds[0], -back.bounds[1]
+        out.append((affinity.translate(back, dx, dy), affinity.translate(green, dx, dy)))
+        x = out[-1][0].bounds[2] + gap
+    return out
+
+
+def preview_group(pieces, dx=0, dy=0):
+    return "".join(f'<path d="{svg_path(g, dx, dy)}" fill="{c}" fill-rule="evenodd"/>'
+                   for back, green in pieces for g, c in ((back, "#141414"), (green, "#2fa84f")))
+
+
+def write_preview(path, pieces, px_per_mm=4):
     m = 10
+    minx, miny, maxx, maxy = unary_union([b for b, _ in pieces]).bounds
     W, H = maxx - minx + 2 * m, maxy - miny + 2 * m
-    body = "".join(f'<path d="{svg_path(g, dx + m - minx, dy + m - miny)}" fill="{c}" fill-rule="evenodd"/>'
-                   for g, dx, dy, c in parts)
     with open(path, "w") as f:
-        f.write(f'<svg xmlns="http://www.w3.org/2000/svg" width="{W * 4:.0f}" height="{H * 4:.0f}" '
-                f'viewBox="0 0 {W:.3f} {H:.3f}"><rect width="100%" height="100%" fill="#ffffff"/>{body}</svg>')
-    return W, H
+        f.write(f'<svg xmlns="http://www.w3.org/2000/svg" width="{W * px_per_mm:.0f}" height="{H * px_per_mm:.0f}" '
+                f'viewBox="0 0 {W:.3f} {H:.3f}"><rect width="100%" height="100%" fill="#fff"/>'
+                f'{preview_group(pieces, m - minx, m - miny)}</svg>')
+
+
+def write_overview(path, groups, gap=30):
+    """All options side by side at true relative scale, with a label and an inch ruler."""
+    m, label_h = 12, 18
+    body, x, maxh = [], m, 0
+    for name, label, pieces in groups:
+        minx, miny, maxx, maxy = unary_union([b for b, _ in pieces]).bounds
+        body.append(preview_group(pieces, x - minx, m + label_h - miny))
+        body.append(f'<text x="{x:.1f}" y="{m + 8}" font-family="Arial,Helvetica,sans-serif" '
+                    f'font-size="8" font-weight="700" fill="#222">{label}</text>')
+        x += maxx - minx + gap
+        maxh = max(maxh, maxy - miny)
+    W = x - gap + m
+    ry = m + label_h + maxh + 14
+    ticks = "".join(f'<line x1="{m + i * 25.4:.2f}" y1="{ry - 3}" x2="{m + i * 25.4:.2f}" y2="{ry + 3}" stroke="#555" stroke-width="0.6"/>'
+                    f'<text x="{m + i * 25.4 + 1:.2f}" y="{ry + 9}" font-family="Arial,sans-serif" font-size="5" fill="#555">{i} in</text>'
+                    for i in range(0, int((W - 2 * m) / 25.4) + 1))
+    ruler = f'<line x1="{m}" y1="{ry}" x2="{W - m:.2f}" y2="{ry}" stroke="#555" stroke-width="0.6"/>{ticks}'
+    H = ry + 14
+    with open(path, "w") as f:
+        f.write(f'<svg xmlns="http://www.w3.org/2000/svg" width="{W * 3:.0f}" height="{H * 3:.0f}" '
+                f'viewBox="0 0 {W:.3f} {H:.3f}"><rect width="100%" height="100%" fill="#fff"/>'
+                f'{"".join(body)}{ruler}</svg>')
+
+
+SEPARATE = {
+    "small_4in": dict(fist_total_in=4, stake_len=36, border=3.0, line=1.3, stake_w=5),
+    "standard_6in": dict(fist_total_in=6, stake_len=55, border=4.0, line=1.6, stake_w=6),
+    "large_8in": dict(fist_total_in=8, stake_len=62, border=4.5, line=1.8, stake_w=6),
+}
+COMBINED = dict(fist_art_mm=118, text_w_mm=106, text_drop_mm=12, gap_mm=2.5,
+                stake_len=62, border=4.5, line=1.8, stake_w=6)
+
+
+def size_str(g):
+    b = g.bounds
+    w, h = b[2] - b[0], b[3] - b[1]
+    return f"{w / 25.4:.1f} x {h / 25.4:.1f} in ({w:.0f} x {h:.0f} mm)"
+
+
+def export(name, pieces):
+    d = os.path.join(OUT, name)
+    os.makedirs(d, exist_ok=True)
+    base = os.path.join(d, f"banks_{name}")
+    blacks = [(b, (0, 0)) for b, _ in pieces]
+    greens = [(g, (0, 0)) for _, g in pieces]
+    write_eps(base + "_BLACK_backing.eps", blacks, f"BANKS TURNS 4 {name} - black backing")
+    write_eps(base + "_GREEN_top.eps", greens, f"BANKS TURNS 4 {name} - green top")
+    write_svg_cut(base + "_BLACK_backing.svg", blacks)
+    write_svg_cut(base + "_GREEN_top.svg", greens)
+    write_preview(os.path.join(d, "preview.svg"), pieces)
+    for i, (b, g) in enumerate(pieces):
+        print(f"{name} piece {i + 1}: {size_str(b)}; black parts {len(polys(b))}, green parts {len(polys(g))}")
 
 
 def main():
-    os.makedirs(OUT, exist_ok=True)
     font = Font(FONT)
-    fist_back, fist_green = finish_fist()
-    text_back, text_green = build_text(font)
-    gap = 15
-
-    # place the text pieces to the right of the fist on the cut sheet
-    tdx = fist_back.bounds[2] + gap - text_back.bounds[0]
-    tdy = fist_back.bounds[1] - text_back.bounds[1]
-
-    write_eps(os.path.join(OUT, "banks_topper_BLACK_backing.eps"),
-              [(fist_back, (0, 0)), (text_back, (tdx, tdy))], "BANKS TURNS 4 - black backing layer")
-    write_eps(os.path.join(OUT, "banks_topper_GREEN_top.eps"),
-              [(fist_green, (0, 0)), (text_green, (tdx, tdy))], "BANKS TURNS 4 - green top layer")
-    write_svg_cut(os.path.join(OUT, "banks_topper_BLACK_backing.svg"), [(fist_back, (0, 0)), (text_back, (tdx, tdy))])
-    write_svg_cut(os.path.join(OUT, "banks_topper_GREEN_top.svg"), [(fist_green, (0, 0)), (text_green, (tdx, tdy))])
-    write_preview_svg(os.path.join(OUT, "preview.svg"), fist_back, fist_green, text_back, text_green, gap)
-
-    def size(g):
-        b = g.bounds
-        return f"{b[2] - b[0]:.0f} x {b[3] - b[1]:.0f} mm ({(b[2] - b[0]) / 25.4:.1f} x {(b[3] - b[1]) / 25.4:.1f} in)"
-
-    print("fist (with stakes):", size(fist_back))
-    print("text (with stakes):", size(text_back))
-    print("green pieces: fist", len(polys(fist_green)), "text", len(polys(text_green)))
-    print("black pieces: fist", len(polys(fist_back)), "text", len(polys(text_back)))
+    groups = []
+    labels = {"small_4in": "SMALL – 4 in fist", "standard_6in": "STANDARD – 6 in fist",
+              "large_8in": "LARGE – 8 in fist", "combined": "COMBINED – one piece"}
+    for name, opt in SEPARATE.items():
+        pieces = layout(separate_pair(font, opt))
+        export(name, pieces)
+        groups.append((name, labels[name], pieces))
+    pieces = layout(combined_piece(font, COMBINED))
+    export("combined", pieces)
+    groups.append(("combined", labels["combined"], pieces))
+    write_overview(os.path.join(OUT, "overview.svg"), groups)
 
 
 if __name__ == "__main__":
