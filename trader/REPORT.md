@@ -1,24 +1,24 @@
 # ASX Paper Trader
 
-_Real ASX prices, make-believe money. Last run: Wed 02 Dec 2026 14:32 Sydney (market OPEN)._
+_Real ASX prices, make-believe money. Last run: Wed 02 Dec 2026 15:32 Sydney (market OPEN)._
 
 | Equity | P/L | Cash | Realised P/L | Trades |
 |---|---|---|---|---|
-| **A$988.02** | -11.98 (-1.20%) | A$1.35 | -0.91 | 15 |
+| **A$984.65** | -15.35 (-1.54%) | A$1.35 | -0.91 | 15 |
 
 ## Holdings
 
 | Code | Shares | Entry price | Now (bid) | Value | Return (after fees) |
 |---|---|---|---|---|---|
-| ALL | 2 | 66.050 | 66.800 | 133.60 | -1.11% |
-| CPU | 3 | 47.530 | 50.530 | 151.59 | +4.12% |
-| LYC | 12 | 14.990 | 15.000 | 180.00 | -1.57% |
-| STO* | 18 | 10.290 | 10.160 | 182.88 | -2.84% |
-| WDS* | 10 | 33.995 | 33.860 | 338.60 | -2.12% |
+| ALL | 2 | 66.050 | 67.040 | 134.08 | -0.75% |
+| CPU | 3 | 47.530 | 50.860 | 152.58 | +4.80% |
+| LYC | 12 | 14.990 | 14.930 | 179.16 | -2.03% |
+| STO* | 18 | 10.290 | 10.060 | 181.08 | -3.79% |
+| WDS* | 10 | 33.995 | 33.640 | 336.40 | -2.76% |
 
 ## Top-scored watchlist (this run)
 
-STO +12.12, LYC +7.19, WDS +6.54, WTC +3.85, CPU +3.18, SHL +2.55, ANZ +2.52, CSL +2.27
+STO +5.46, WTC +3.51, WOW +2.98, SUN +2.53, CPU +2.41, SHL +2.13, CSL +2.05, XRO +1.97
 
 ## Rules
 
