@@ -1,11 +1,11 @@
 {
-  "cash": 58.88,
+  "cash": 1.35,
   "positions": {
     "ALL": {
       "bought_run": 8,
       "cost": 135.1,
       "entry": 66.05,
-      "last_bid": 67.13,
+      "last_bid": 66.81,
       "peak": 67.13,
       "px_cost": 132.1,
       "shares": 2
@@ -14,17 +14,26 @@
       "bought_run": 1,
       "cost": 145.59,
       "entry": 47.53,
-      "last_bid": 50.27,
-      "peak": 50.27,
+      "last_bid": 50.4,
+      "peak": 50.4,
       "px_cost": 142.59,
       "shares": 3
+    },
+    "LYC": {
+      "bought_run": 17,
+      "cost": 182.88,
+      "entry": 14.99,
+      "last_bid": 14.97,
+      "peak": 14.99,
+      "px_cost": 179.88,
+      "shares": 12
     },
     "STO": {
       "aggro": true,
       "bought_run": 15,
       "cost": 188.22000000000003,
       "entry": 10.290000000000001,
-      "last_bid": 10.23,
+      "last_bid": 10.11,
       "note": "news spike (MidOcean stake at A$10.50); tight stops",
       "peak": 10.290000000000001,
       "px_cost": 185.22000000000003,
@@ -34,34 +43,26 @@
       "trail_arm": 0.03
     },
     "WDS": {
-      "bought_run": 16,
-      "cost": 173.7,
-      "entry": 34.14,
-      "last_bid": 34.12,
-      "peak": 34.14,
-      "px_cost": 170.7,
-      "shares": 5
-    },
-    "WTC": {
       "aggro": true,
-      "bought_run": 4,
-      "cost": 284.36,
-      "entry": 55.672000000000004,
-      "last_bid": 60.32,
-      "peak": 60.335,
-      "px_cost": 278.36,
-      "shares": 5,
+      "bought_run": 17,
+      "cost": 345.95,
+      "entry": 33.995,
+      "last_bid": 33.84,
+      "peak": 34.14,
+      "px_cost": 339.95,
+      "shares": 10,
       "stop": -0.03,
       "trail": -0.03,
       "trail_arm": 0.03
     }
   },
-  "realized": -14.150000000000034,
+  "realized": -0.910000000000025,
   "sold_run": {
     "IAG": 15,
     "NST": 8,
-    "SUN": 16
+    "SUN": 16,
+    "WTC": 17
   },
   "started": "2026-11-30T10:58+11:00",
-  "trading_runs": 16
+  "trading_runs": 17
 }
