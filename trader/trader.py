@@ -42,6 +42,8 @@ MIN_HOLD_RUNS = 7         # hold at least ~a trading day (7 runs/day) before rot
 # single strongest name, held or not, protected by tighter stops.
 AGGRO_MIN_CASH = 80.0     # only deploy if at least this much cash is idle
 AGGRO_MIN_SCORE = 2.0     # and the best name is clearly strong
+AGGRO_MAX_POS = 0.30      # spare-cash buy can't push one stock above 30% of equity
+AGGRO_MAX_SECTOR = 0.35   # ...or one sector above 35% of equity
 AGGRO_STOP = -0.03
 AGGRO_TRAIL_ARM = 0.03
 AGGRO_TRAIL_STOP = -0.03
@@ -248,8 +250,10 @@ def run_strategy(pf, quotes, now):
 
     # 2. rotation: swap the weakest seasoned holding for a much stronger candidate
     if not endgame and len(pf["positions"]) >= MAX_POSITIONS:
+        # only rotate out of losers ("dead money"); winners are managed by their trailing stops
         held = [c for c in pf["positions"] if c in scores
-                and pf["trading_runs"] - pf["positions"][c].get("bought_run", 0) >= MIN_HOLD_RUNS]
+                and pf["trading_runs"] - pf["positions"][c].get("bought_run", 0) >= MIN_HOLD_RUNS
+                and quotes[c]["bid"] < pf["positions"][c]["entry"]]
         if held:
             weakest = min(held, key=scores.get)
             # only candidates we could actually buy after selling `weakest`:
@@ -289,11 +293,25 @@ def run_strategy(pf, quotes, now):
 
     # 4. aggressive spare-cash slot: idle cash -> strongest name, tight stops
     ranked = [c for c in ranked if sold.get(c) != pf["trading_runs"] and c not in no_buy]
-    if pf["cash"] >= AGGRO_MIN_CASH and ranked \
-            and scores[ranked[0]] >= max(AGGRO_MIN_SCORE, min_buy_score):
-        code = ranked[0]
+    equity = portfolio_value(pf, quotes)
+
+    def held_value(pred):
+        return sum(p["shares"] * quotes.get(c, {}).get("bid", p["entry"])
+                   for c, p in pf["positions"].items() if pred(c))
+
+    def aggro_room(c):
+        """A$ that can go into c without breaching the stock or sector caps."""
+        sec = quotes[c]["sector"]
+        pos_room = AGGRO_MAX_POS * equity - held_value(lambda h: h == c)
+        sec_room = AGGRO_MAX_SECTOR * equity - held_value(lambda h: quotes.get(h, {}).get("sector") == sec)
+        return min(pos_room, sec_room, pf["cash"] - BROKERAGE)
+
+    aggro_cands = [c for c in ranked if scores[c] >= max(AGGRO_MIN_SCORE, min_buy_score)
+                   and aggro_room(c) >= max(quotes[c]["ask"], AGGRO_MIN_CASH - BROKERAGE)]
+    if pf["cash"] >= AGGRO_MIN_CASH and aggro_cands:
+        code = aggro_cands[0]
         ask = quotes[code]["ask"]
-        shares = int((pf["cash"] - BROKERAGE) // ask)
+        shares = int(aggro_room(code) // ask)
         if shares >= 1 and shares * ask >= AGGRO_MIN_CASH - BROKERAGE:
             trade(pf, "BUY", code, shares, ask, f"aggressive spare cash, score {scores[code]}", now)
             pf["positions"][code].update(stop=AGGRO_STOP, trail_arm=AGGRO_TRAIL_ARM,
