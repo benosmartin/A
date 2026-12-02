@@ -1,24 +1,24 @@
 # ASX Paper Trader
 
-_Real ASX prices, make-believe money. Last run: Wed 02 Dec 2026 12:31 Sydney (market OPEN)._
+_Real ASX prices, make-believe money. Last run: Wed 02 Dec 2026 13:31 Sydney (market OPEN)._
 
 | Equity | P/L | Cash | Realised P/L | Trades |
 |---|---|---|---|---|
-| **A$986.19** | -13.81 (-1.38%) | A$1.35 | -0.91 | 15 |
+| **A$986.86** | -13.14 (-1.31%) | A$1.35 | -0.91 | 15 |
 
 ## Holdings
 
 | Code | Shares | Entry price | Now (bid) | Value | Return (after fees) |
 |---|---|---|---|---|---|
-| ALL | 2 | 66.050 | 66.810 | 133.62 | -1.10% |
-| CPU | 3 | 47.530 | 50.400 | 151.20 | +3.85% |
-| LYC | 12 | 14.990 | 14.970 | 179.64 | -1.77% |
-| STO* | 18 | 10.290 | 10.110 | 181.98 | -3.32% |
+| ALL | 2 | 66.050 | 66.770 | 133.54 | -1.15% |
+| CPU | 3 | 47.530 | 50.390 | 151.17 | +3.83% |
+| LYC | 12 | 14.990 | 14.990 | 179.88 | -1.64% |
+| STO* | 18 | 10.290 | 10.140 | 182.52 | -3.03% |
 | WDS* | 10 | 33.995 | 33.840 | 338.40 | -2.18% |
 
 ## Top-scored watchlist (this run)
 
-STO +12.08, WDS +7.79, LYC +7.69, CPU +3.17, NDQ +2.65, ALL +2.58, SHL +2.37, WTC +2.36
+STO +12.10, LYC +7.17, WDS +7.05, WTC +4.20, SEK +3.94, PLS +3.12, MIN +2.95, CPU +2.92
 
 ## Rules
 
